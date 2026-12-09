@@ -210,44 +210,59 @@ const minsText = m => !m ? '' : m >= 60 ? `${Math.floor(m/60)}h${m%60 ? ' ' + (m
 const API = 'https://generativelanguage.googleapis.com/v1beta';
 function settings(){ return LS.get('settings', { key: '', model: '' }); }
 
-async function pickModel(key){
+// Returns a list of models to try, best first. Free tier quotas differ by model,
+// so if one is out of free quota we fall back to the next.
+async function modelList(key){
   const s = settings();
-  if (s.model) return s.model;
+  if (s.model) return [s.model];
+  const cached = LS.get('modelList', null);
+  if (cached && cached.t > Date.now() - 86400000) return cached.list;
   const r = await fetch(`${API}/models?pageSize=200`, { headers: { 'x-goog-api-key': key } });
   if (!r.ok) throw new Error(await apiErr(r));
   const j = await r.json();
   const ver = n => { const m = n.match(/gemini-(\d+(?:\.\d+)?)/); return m ? parseFloat(m[1]) : 0; };
-  const cands = (j.models || [])
+  const all = (j.models || [])
     .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
     .map(m => m.name.replace(/^models\//, ''))
-    .filter(n => /^gemini-[\d.]+-flash/.test(n) && !/lite|image|tts|audio|live|embed|exp|thinking/.test(n));
-  // newest version first; stable (non-preview) before preview
-  cands.sort((a, b) => (ver(b) - ver(a)) || (/preview/.test(a) - /preview/.test(b)));
-  const pick = cands[0] || 'gemini-2.5-flash';
-  LS.set('autoModel', pick);
-  return pick;
+    .filter(n => /^gemini-[\d.]+-flash/.test(n) && !/image|tts|audio|live|embed|exp|thinking|\d{3}$/.test(n));
+  // full Flash before Lite; stable before preview; newest first
+  all.sort((a, b) => (/lite/.test(a) - /lite/.test(b)) || (/preview/.test(a) - /preview/.test(b)) || (ver(b) - ver(a)));
+  const list = [...new Set([...all, 'gemini-2.5-flash', 'gemini-2.5-flash-lite'])].slice(0, 6);
+  LS.set('modelList', { t: Date.now(), list });
+  return list;
 }
 async function apiErr(r){
   let msg = `Error ${r.status}`;
   try { const j = await r.json(); msg = j.error?.message || msg; } catch {}
-  if (r.status === 429) msg = 'Free daily limit reached for now. Try again in a bit. (' + msg + ')';
+  if (r.status === 429) msg = 'The free AI limit is used up for today on every model I tried. It resets at 2 AM Central. (' + msg.split('.')[0] + ')';
   if (r.status === 400 && /API key/i.test(msg)) msg = 'Your Gemini key looks wrong. Check it in Settings ⚙️.';
   return msg;
 }
+const TOOLSETS = { full: [{ url_context: {} }, { google_search: {} }], url: [{ url_context: {} }], none: null };
 async function gemini(parts, { tools = false, temperature = 0.3 } = {}){
   const { key } = settings();
   if (!key) throw new Error('NO_KEY');
-  const model = await pickModel(key);
-  const body = { contents: [{ role: 'user', parts }], generationConfig: { temperature } };
-  if (tools) body.tools = [{ url_context: {} }, { google_search: {} }];
-  let r = await fetch(`${API}/models/${model}:generateContent`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body)
-  });
-  if (!r.ok && tools && r.status === 400){ // model may not support a tool; retry plain
-    delete body.tools;
-    r = await fetch(`${API}/models/${model}:generateContent`, {
+  const models = await modelList(key);
+  // Google Search grounding isn't on the free tier for newer models, so try lighter tool sets next
+  const toolOrder = tools ? ['full', 'url', 'none'] : ['none'];
+  const good = LS.get('goodCombo', null); // remember what worked last time to save quota
+  let attempts = [];
+  for (const m of models) for (const t of toolOrder) attempts.push([m, t]);
+  if (good) attempts.sort((a, b) => ((b[0] === good.m && b[1] === good.t) - (a[0] === good.m && a[1] === good.t)));
+  let r, lastErr;
+  for (const [m, t] of attempts){
+    const body = { contents: [{ role: 'user', parts }], generationConfig: { temperature } };
+    if (TOOLSETS[t]) body.tools = TOOLSETS[t];
+    r = await fetch(`${API}/models/${m}:generateContent`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body)
     });
+    if (r.ok){ if (tools) LS.set('goodCombo', { m, t }); LS.set('autoModel', m + (t !== 'none' ? ` (${t === 'full' ? 'web search' : 'link reading'})` : '')); break; }
+    if (r.status === 400 || r.status === 403){
+      const txt = await r.clone().text();
+      if (/API key/i.test(txt)) throw new Error(await apiErr(r));
+    }
+    if (![400, 403, 404, 429].includes(r.status)) break; // real error, stop
+    lastErr = r;
   }
   if (!r.ok) throw new Error(await apiErr(r));
   const j = await r.json();
@@ -687,8 +702,8 @@ function openSettings(pending){
     <label style="margin-top:24px">Backup</label>
     <div class="row"><button class="btn ghost small" id="bExp">⬇ Export recipes</button><button class="btn ghost small" id="bImp">⬆ Import backup</button></div>
     <input type="file" id="bFile" accept="application/json" class="hidden">
-    <div class="hint" style="margin-top:20px">H&amp;J's Recipe Box v1.1 · recipes are stored on this device.</div>`);
-  const save = () => { LS.set('settings', { key: $('#kKey').value.trim(), model: $('#kModel').value.trim() }); LS.set('autoModel', ''); };
+    <div class="hint" style="margin-top:20px">H&amp;J's Recipe Box v1.2 · recipes are stored on this device.</div>`);
+  const save = () => { LS.set('settings', { key: $('#kKey').value.trim(), model: $('#kModel').value.trim() }); LS.set('autoModel', ''); LS.set('modelList', null); LS.set('goodCombo', null); };
   $('#kSave').onclick = () => { save(); closeSheet(); toast('Saved'); if (pending && (pending.url || pending.caption)) runImport(pending); };
   $('#kTest').onclick = async () => {
     save(); $('#kMsg').textContent = 'Testing…';
