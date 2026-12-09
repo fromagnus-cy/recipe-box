@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1b1512">
+<title>Recipe Box</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{
+  --bg:#1b1512; --card:#2a211c; --card2:#352a23; --line:#4a3b31;
+  --text:#fbf3ea; --muted:#c3ad99; --accent:#e87931; --accent2:#f3a65f;
+  --good:#7cc47f; --warn:#f0c04a; --bad:#ef6a5a; --r:16px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font:17px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+a{color:var(--accent2)}
+.hidden{display:none!important}
+header.top{position:sticky;top:0;z-index:5;background:var(--bg);padding:14px 16px 10px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line)}
+header.top h1{font-size:22px;margin:0;flex:1}
+.iconbtn{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-size:22px;background:var(--card)}
+main{padding:14px 16px 110px;max-width:900px;margin:0 auto}
+.search{width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:var(--card);margin-bottom:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
+.rcard{background:var(--card);border-radius:var(--r);overflow:hidden;text-align:left;display:flex;flex-direction:column}
+.rcard .ph{aspect-ratio:4/3;background:linear-gradient(135deg,#5a3a26,#2a211c);display:grid;place-items:center;font-size:44px;overflow:hidden}
+.rcard .ph img{width:100%;height:100%;object-fit:cover}
+.rcard .t{padding:10px 12px 4px;font-weight:650;line-height:1.25}
+.rcard .m{padding:0 12px 12px;color:var(--muted);font-size:14px}
+.empty{text-align:center;color:var(--muted);padding:50px 10px}
+.empty .big{font-size:56px}
+nav.tabs{position:fixed;bottom:0;left:0;right:0;z-index:6;display:flex;background:#140f0d;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav.tabs button{flex:1;padding:10px 0 12px;color:var(--muted);font-size:13px;display:flex;flex-direction:column;align-items:center;gap:2px}
+nav.tabs button span{font-size:22px}
+nav.tabs button.on{color:var(--accent2)}
+.fab{position:fixed;right:18px;bottom:84px;z-index:7;background:var(--accent);color:#1b1512;font-weight:800;border-radius:30px;padding:14px 22px;font-size:18px;box-shadow:0 6px 20px #0008}
+.btn{background:var(--accent);color:#1b1512;font-weight:750;border-radius:12px;padding:12px 16px}
+.btn.ghost{background:var(--card2);color:var(--text);font-weight:600}
+.btn.small{padding:8px 12px;font-size:15px}
+.btn.wide{width:100%}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+/* sheet */
+.sheet-bg{position:fixed;inset:0;background:#000a;z-index:20;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--card);width:100%;max-width:640px;border-radius:20px 20px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom));max-height:92vh;overflow:auto}
+.sheet h2{margin:0 0 6px}
+label{display:block;font-weight:600;margin:14px 0 6px}
+.hint{color:var(--muted);font-size:14px;margin-top:4px}
+input[type=text],input[type=url],input[type=password],textarea,select{width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--bg)}
+textarea{min-height:110px;resize:vertical}
+/* detail */
+.hero{margin:-14px -16px 0;aspect-ratio:16/10;max-height:46vh;background:linear-gradient(135deg,#5a3a26,#2a211c);display:grid;place-items:center;font-size:70px;overflow:hidden;position:relative}
+.hero img{width:100%;height:100%;object-fit:cover}
+.hero .photo-btn{position:absolute;right:12px;bottom:12px;background:#000a;color:#fff;border-radius:10px;padding:8px 12px;font-size:14px}
+.d-title{font-size:26px;line-height:1.2;margin:16px 0 6px}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.chip{background:var(--card2);border-radius:20px;padding:5px 11px;font-size:14px;color:var(--muted)}
+.chip.conf-high{color:var(--good)} .chip.conf-medium{color:var(--warn)} .chip.conf-low{color:var(--bad)}
+.note{background:#3a2a14;border-left:4px solid var(--warn);padding:10px 12px;border-radius:8px;font-size:15px;margin:10px 0}
+.section{background:var(--card);border-radius:var(--r);padding:14px 16px;margin:14px 0}
+.section h3{margin:0 0 10px;font-size:19px;display:flex;align-items:center;gap:8px}
+.serv{display:flex;align-items:center;gap:12px;margin-bottom:8px}
+.serv button{width:44px;height:44px;border-radius:50%;background:var(--card2);font-size:24px;font-weight:700}
+.serv .n{font-size:22px;font-weight:800;min-width:34px;text-align:center}
+.ing{display:flex;gap:12px;padding:9px 0;border-bottom:1px solid var(--line);align-items:flex-start}
+.ing:last-child{border-bottom:0}
+.ing input{width:22px;height:22px;margin-top:2px;accent-color:var(--accent)}
+.ing .q{font-weight:750;color:var(--accent2);white-space:nowrap}
+.ing.done{opacity:.45;text-decoration:line-through}
+.grp{color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:.06em;margin:10px 0 2px}
+ol.steps{padding-left:0;margin:0;list-style:none;counter-reset:s}
+ol.steps li{counter-increment:s;display:flex;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+ol.steps li:last-child{border-bottom:0}
+ol.steps li::before{content:counter(s);flex:none;width:30px;height:30px;border-radius:50%;background:var(--accent);color:#1b1512;font-weight:800;display:grid;place-items:center}
+ul.tips{margin:0;padding-left:20px} ul.tips li{margin:6px 0}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
+.cookbtn{grid-column:1/-1;font-size:20px;padding:16px}
+/* cook mode */
+#cook{position:fixed;inset:0;z-index:30;background:#0f0b09;display:flex;flex-direction:column}
+#cook .bar{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line)}
+#cook .bar .ttl{flex:1;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#cook .prog{height:6px;background:var(--card2)} #cook .prog div{height:100%;background:var(--accent);transition:width .3s}
+#cook .stage{flex:1;display:flex;overflow:hidden}
+#cook .stepwrap{flex:1;display:flex;flex-direction:column;justify-content:center;padding:24px 26px;overflow:auto}
+#cook .stepno{color:var(--accent2);font-weight:800;font-size:20px;margin-bottom:10px}
+#cook .steptext{font-size:clamp(24px,4.4vw,40px);line-height:1.35;font-weight:600}
+#cook .side{width:min(38%,360px);border-left:1px solid var(--line);overflow:auto;padding:14px;background:#17110e}
+#cook .side.hidden{display:none}
+#cook .nav{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;padding:12px 14px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+#cook .nav .btn{font-size:20px;padding:18px}
+#cook .timer{font-size:20px;padding:14px 18px}
+.tlist{position:fixed;bottom:112px;left:12px;z-index:31;display:flex;flex-direction:column;gap:8px}
+.tpill{background:var(--accent);color:#1b1512;font-weight:800;border-radius:22px;padding:8px 14px;font-size:18px;box-shadow:0 4px 14px #0009}
+.tpill.ring{background:var(--bad);color:#fff;animation:pulse .7s infinite alternate}
+@keyframes pulse{to{transform:scale(1.08)}}
+@media (max-width:640px){#cook .side{position:absolute;inset:60px 0 92px 0;width:auto;border:0;z-index:2}}
+/* shopping */
+.shop-item{display:flex;align-items:center;gap:12px;padding:12px 4px;border-bottom:1px solid var(--line)}
+.shop-item input{width:24px;height:24px;accent-color:var(--accent)}
+.shop-item .x{flex:1}
+.shop-item .src{display:block;color:var(--muted);font-size:13px}
+.shop-item.done .x{opacity:.45;text-decoration:line-through}
+.toast{position:fixed;left:50%;top:80px;transform:translateX(-50%);background:#fbf3ea;color:#1b1512;padding:11px 18px;border-radius:12px;z-index:50;font-weight:650;max-width:90vw;box-shadow:0 6px 20px #0009}
+.spinner{width:46px;height:46px;border:5px solid var(--card2);border-top-color:var(--accent);border-radius:50%;animation:spin 1s linear infinite;margin:20px auto}
+@keyframes spin{to{transform:rotate(360deg)}}
+.loading{text-align:center;padding:20px 10px}
+.loading .msg{color:var(--muted)}
+.better{white-space:pre-wrap}
+</style>
+</head>
+<body>
+
+<header class="top" id="topbar">
+  <button class="iconbtn hidden" id="backBtn" aria-label="Back">←</button>
+  <h1 id="pageTitle">Recipe Box</h1>
+  <button class="iconbtn" id="settingsBtn" aria-label="Settings">⚙️</button>
+</header>
+
+<main id="view"></main>
+
+<button class="fab" id="fab">＋ Add</button>
+
+<nav class="tabs">
+  <button data-tab="recipes" class="on"><span>📖</span>Recipes</button>
+  <button data-tab="shop"><span>🛒</span>Shopping</button>
+</nav>
+
+<div id="sheetHost"></div>
+<div id="cookHost"></div>
+<div class="tlist" id="timers"></div>
+<input type="file" id="photoInput" accept="image/*" class="hidden">
+
+<script>
+"use strict";
+/* ============ Storage (IndexedDB for recipes, localStorage for small stuff) ============ */
+const DB = (() => {
+  let dbp;
+  function open(){
+    if (dbp) return dbp;
+    dbp = new Promise((res, rej) => {
+      const r = indexedDB.open('recipe-box', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('recipes', { keyPath: 'id' });
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+    return dbp;
+  }
+  async function tx(mode, fn){
+    const db = await open();
+    return new Promise((res, rej) => {
+      const t = db.transaction('recipes', mode); const s = t.objectStore('recipes');
+      const out = fn(s);
+      t.oncomplete = () => res(out && out.result !== undefined ? out.result : out);
+      t.onerror = () => rej(t.error);
+    });
+  }
+  return {
+    all: () => tx('readonly', s => s.getAll()),
+    get: id => tx('readonly', s => s.get(id)),
+    put: r => tx('readwrite', s => s.put(r)),
+    del: id => tx('readwrite', s => s.delete(id)),
+  };
+})();
+const LS = {
+  get(k, d){ try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v){ localStorage.setItem(k, JSON.stringify(v)); }
+};
+
+/* ============ Helpers ============ */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+function toast(msg, ms = 2600){
+  document.querySelectorAll('.toast').forEach(x => x.remove());
+  const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
+  document.body.appendChild(t); setTimeout(() => t.remove(), ms);
+}
+function findUrl(s){ const m = String(s || '').match(/https?:\/\/[^\s"'<>]+/i); return m ? m[0].replace(/[).,]+$/, '') : ''; }
+function platformOf(url){
+  const u = (url || '').toLowerCase();
+  if (/youtube\.com|youtu\.be/.test(u)) return 'YouTube';
+  if (/tiktok\.com/.test(u)) return 'TikTok';
+  if (/instagram\.com/.test(u)) return 'Instagram';
+  if (/facebook\.com|fb\.watch|fb\.com/.test(u)) return 'Facebook';
+  if (/pinterest\./.test(u)) return 'Pinterest';
+  return u ? 'Website' : 'Text';
+}
+function youtubeId(url){
+  const m = String(url).match(/(?:youtu\.be\/|v=|shorts\/|embed\/|live\/)([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : null;
+}
+// Pretty fractions for scaled amounts
+function fmtQty(q){
+  if (q == null || q === '' || isNaN(q)) return '';
+  if (q >= 10) return String(Math.round(q));
+  const whole = Math.floor(q + 1e-9); const frac = q - whole;
+  const fr = [[0,''],[1/8,'⅛'],[1/4,'¼'],[1/3,'⅓'],[3/8,'⅜'],[1/2,'½'],[5/8,'⅝'],[2/3,'⅔'],[3/4,'¾'],[7/8,'⅞'],[1,'']];
+  let best = fr[0], bd = 9;
+  for (const f of fr){ const d = Math.abs(frac - f[0]); if (d < bd){ bd = d; best = f; } }
+  if (bd > 0.04) return (Math.round(q * 100) / 100).toString();
+  const w = best[0] === 1 ? whole + 1 : whole;
+  return (w ? w : '') + (best[1] ? best[1] : (w ? '' : '0'));
+}
+const minsText = m => !m ? '' : m >= 60 ? `${Math.floor(m/60)}h${m%60 ? ' ' + (m%60) + 'm' : ''}` : `${m}m`;
+
+/* ============ Gemini (free tier) ============ */
+const API = 'https://generativelanguage.googleapis.com/v1beta';
+function settings(){ return LS.get('settings', { key: '', model: '' }); }
+
+async function pickModel(key){
+  const s = settings();
+  if (s.model) return s.model;
+  const r = await fetch(`${API}/models?pageSize=200`, { headers: { 'x-goog-api-key': key } });
+  if (!r.ok) throw new Error(await apiErr(r));
+  const j = await r.json();
+  const ver = n => { const m = n.match(/gemini-(\d+(?:\.\d+)?)/); return m ? parseFloat(m[1]) : 0; };
+  const cands = (j.models || [])
+    .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+    .map(m => m.name.replace(/^models\//, ''))
+    .filter(n => /^gemini-[\d.]+-flash/.test(n) && !/lite|image|tts|audio|live|embed|exp|thinking/.test(n));
+  // newest version first; stable (non-preview) before preview
+  cands.sort((a, b) => (ver(b) - ver(a)) || (/preview/.test(a) - /preview/.test(b)));
+  const pick = cands[0] || 'gemini-2.5-flash';
+  LS.set('autoModel', pick);
+  return pick;
+}
+async function apiErr(r){
+  let msg = `Error ${r.status}`;
+  try { const j = await r.json(); msg = j.error?.message || msg; } catch {}
+  if (r.status === 429) msg = 'Free daily limit reached for now. Try again in a bit. (' + msg + ')';
+  if (r.status === 400 && /API key/i.test(msg)) msg = 'Your Gemini key looks wrong. Check it in Settings ⚙️.';
+  return msg;
+}
+async function gemini(parts, { tools = false, temperature = 0.3 } = {}){
+  const { key } = settings();
+  if (!key) throw new Error('NO_KEY');
+  const model = await pickModel(key);
+  const body = { contents: [{ role: 'user', parts }], generationConfig: { temperature } };
+  if (tools) body.tools = [{ url_context: {} }, { google_search: {} }];
+  let r = await fetch(`${API}/models/${model}:generateContent`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body)
+  });
+  if (!r.ok && tools && r.status === 400){ // model may not support a tool; retry plain
+    delete body.tools;
+    r = await fetch(`${API}/models/${model}:generateContent`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body)
+    });
+  }
+  if (!r.ok) throw new Error(await apiErr(r));
+  const j = await r.json();
+  const text = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
+  if (!text) throw new Error('The AI returned nothing. Try again.');
+  return text;
+}
+function parseJSON(text){
+  let t = text.replace(/```json|```/gi, '');
+  const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a < 0 || b < 0) throw new Error('Could not read the recipe the AI sent back. Try again.');
+  return JSON.parse(t.slice(a, b + 1));
+}
+
+const RECIPE_SHAPE = `Return ONLY one JSON object, no other text, in exactly this shape:
+{
+ "title": "dish name",
+ "description": "1-2 sentence appetizing summary",
+ "creator": "creator/channel name if known, else empty",
+ "cuisine": "e.g. Southern, Mexican",
+ "servings": 4,
+ "prep_minutes": 15,
+ "cook_minutes": 30,
+ "image_url": "a direct https link to a photo of THIS dish (the video thumbnail or the recipe page's main image) if you found one, else empty",
+ "ingredients": [ {"qty": 1.5, "unit": "cup", "item": "all-purpose flour", "note": "sifted", "group": "Batter"} ],
+ "steps": [ {"text": "clear, single action step written for someone cooking along", "minutes": 10} ],
+ "tips": ["practical tips from the video or that make it turn out better"],
+ "confidence": "high | medium | low",
+ "confidence_note": "one sentence: where the recipe came from and anything that was estimated"
+}
+Rules: qty must be a number (use decimals, e.g. 0.25) or null for 'to taste'. "group" is optional (use for sauce/marinade etc). "minutes" on a step is only for waiting/cooking time, else null. Break long steps into short ones. Use US measurements.`;
+
+async function importRecipe({ url, caption }){
+  const plat = platformOf(url);
+  const parts = [];
+  let tools = true;
+  if (plat === 'YouTube' && youtubeId(url)){
+    parts.push({ file_data: { file_uri: `https://www.youtube.com/watch?v=${youtubeId(url)}` } });
+    parts.push({ text: `Watch this cooking video (audio and visuals) and write out the full recipe so I can recreate it exactly. Estimate amounts you can see but aren't said.${caption ? `\nExtra text from the post: """${caption}"""` : ''}\n\n${RECIPE_SHAPE}` });
+    tools = false;
+  } else {
+    parts.push({ text:
+`I saved a recipe ${url ? `from ${plat}: ${url}` : 'as text'}.
+${caption ? `Text/caption I copied from the post:\n"""${caption}"""\n` : ''}
+Your job: produce the full recipe so I can recreate this exact dish.
+1. ${url ? 'Read the link with URL context. Social sites often hide content behind logins; use whatever title, caption, or description you can read.' : 'Use the text above.'}
+2. If the ingredients/steps are incomplete, use Google Search (creator name + dish name, or the caption's wording) to find this creator's written recipe or the closest well-reviewed version of the same dish, and fill the gaps.
+3. Never invent a different dish. If you had to rely on a similar recipe, say so in confidence_note and set confidence to "medium" or "low".
+
+${RECIPE_SHAPE}` });
+  }
+  const raw = await gemini(parts, { tools });
+  const d = parseJSON(raw);
+  const yt = youtubeId(url);
+  return {
+    id: uid(), created: Date.now(), source_url: url || '', platform: plat, caption: caption || '',
+    title: d.title || 'Untitled recipe', description: d.description || '', creator: d.creator || '',
+    cuisine: d.cuisine || '', servings: Number(d.servings) || 4,
+    prep_minutes: Number(d.prep_minutes) || 0, cook_minutes: Number(d.cook_minutes) || 0,
+    image: yt ? `https://i.ytimg.com/vi/${yt}/hqdefault.jpg` : (d.image_url || ''),
+    ingredients: (d.ingredients || []).map(i => ({ qty: (i.qty === '' || i.qty == null || isNaN(+i.qty)) ? null : +i.qty, unit: i.unit || '', item: i.item || '', note: i.note || '', group: i.group || '' })),
+    steps: (d.steps || []).map(s => typeof s === 'string' ? { text: s, minutes: null } : { text: s.text || '', minutes: s.minutes ? +s.minutes : null }),
+    tips: d.tips || [], confidence: (d.confidence || 'medium').toLowerCase(), confidence_note: d.confidence_note || '',
+    better: ''
+  };
+}
+
+async function makeItBetter(r){
+  const txt = `Here is a recipe I'm about to cook:\n${JSON.stringify({ title: r.title, servings: r.servings, ingredients: r.ingredients, steps: r.steps.map(s => s.text) })}\n
+Give me practical ways to make it better, in plain text (no markdown symbols like ** or #). Use these short sections with a blank line between:
+FLAVOR BOOSTS: 3 bullets starting with "• "
+TECHNIQUE: 2-3 bullets (common mistakes to avoid, doneness cues)
+SWAPS: 2-3 bullets (healthier or pantry substitutions)
+SERVING SIZE: a realistic portion per person, and what to serve it with.
+Keep each bullet to one sentence.`;
+  return (await gemini([{ text: txt }], { temperature: 0.6 })).replace(/\*\*/g, '').trim();
+}
+
+/* ============ Routing / state ============ */
+let state = { tab: 'recipes', view: 'list', id: null, q: '' };
+const shopping = { get: () => LS.get('shopping', []), set: v => LS.set('shopping', v) };
+
+function setTop(title, back){
+  $('#pageTitle').textContent = title;
+  $('#backBtn').classList.toggle('hidden', !back);
+}
+document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => go(b.dataset.tab));
+$('#backBtn').onclick = () => history.back();
+$('#settingsBtn').onclick = openSettings;
+$('#fab').onclick = () => openAdd();
+window.addEventListener('popstate', e => { state = e.state || { tab: 'recipes', view: 'list' }; render(); });
+
+function go(tab, view = 'list', id = null, push = true){
+  state = { ...state, tab, view, id };
+  if (push) history.pushState(state, '');
+  render();
+}
+async function render(){
+  document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === state.tab));
+  $('#fab').classList.toggle('hidden', state.tab !== 'recipes' || state.view !== 'list');
+  window.scrollTo(0, 0);
+  if (state.tab === 'shop') return renderShop();
+  if (state.view === 'detail') return renderDetail(state.id);
+  return renderList();
+}
+
+/* ============ Recipe list ============ */
+async function renderList(){
+  setTop('Recipe Box', false);
+  const all = (await DB.all()).sort((a, b) => b.created - a.created);
+  const q = state.q.toLowerCase();
+  const list = all.filter(r => !q || (r.title + ' ' + r.cuisine + ' ' + r.creator + ' ' + r.ingredients.map(i => i.item).join(' ')).toLowerCase().includes(q));
+  $('#view').innerHTML = `
+    <input class="search" id="q" placeholder="Search recipes or ingredients…" value="${esc(state.q)}">
+    ${!all.length ? `<div class="empty"><div class="big">🍳</div><p><b>No recipes yet.</b></p>
+      <p>Find a recipe video on Facebook, TikTok, Instagram, or YouTube, tap <b>Share</b>, and pick <b>Recipe Box</b>.</p>
+      <p>Or tap <b>＋ Add</b> and paste a link.</p></div>` :
+      `<div class="grid">${list.map(r => `
+        <button class="rcard" data-id="${r.id}">
+          <div class="ph">${r.image ? `<img src="${esc(r.image)}" loading="lazy" onerror="this.remove()" alt="">` : ''}🍽️</div>
+          <div class="t">${esc(r.title)}</div>
+          <div class="m">${esc(r.platform)}${r.prep_minutes + r.cook_minutes ? ' · ' + minsText(r.prep_minutes + r.cook_minutes) : ''}</div>
+        </button>`).join('')}</div>
+        ${!list.length ? '<div class="empty">No matches.</div>' : ''}`}`;
+  const qi = $('#q');
+  qi.oninput = () => { state.q = qi.value; const pos = qi.selectionStart; renderList().then(() => { const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); }); };
+  document.querySelectorAll('.rcard').forEach(c => c.onclick = () => go('recipes', 'detail', c.dataset.id));
+}
+
+/* ============ Add / import ============ */
+function sheet(html){
+  $('#sheetHost').innerHTML = `<div class="sheet-bg"><div class="sheet">${html}</div></div>`;
+  const bg = $('#sheetHost .sheet-bg');
+  bg.onclick = e => { if (e.target === bg) closeSheet(); };
+  return $('#sheetHost .sheet');
+}
+const closeSheet = () => $('#sheetHost').innerHTML = '';
+
+function openAdd(pre = {}){
+  const s = sheet(`
+    <h2>Add a recipe</h2>
+    <label for="aUrl">Video or recipe link</label>
+    <input type="url" id="aUrl" placeholder="Paste a Facebook, TikTok, Instagram, YouTube, or website link" value="${esc(pre.url || '')}">
+    <label for="aCap">Caption or recipe text <span style="font-weight:400;color:var(--muted)">(optional, but helps a lot)</span></label>
+    <textarea id="aCap" placeholder="Tip: on Facebook/Instagram, long-press the post's caption → Copy, then paste it here.">${esc(pre.caption || '')}</textarea>
+    <div class="hint">Facebook and Instagram often hide posts from apps. Pasting the caption gives the most accurate recipe.</div>
+    <div class="row" style="margin-top:16px"><button class="btn ghost" id="aCancel">Cancel</button><button class="btn" id="aGo" style="flex:1">Build recipe ✨</button></div>`);
+  $('#aCancel').onclick = closeSheet;
+  $('#aGo').onclick = () => {
+    const url = findUrl($('#aUrl').value) || '';
+    const caption = $('#aCap').value.trim();
+    if (!url && !caption) return toast('Paste a link or some recipe text first.');
+    runImport({ url, caption });
+  };
+  if (pre.auto) $('#aGo').click();
+}
+
+const LOAD_MSGS = ['Reading the post…', 'Pulling out ingredients…', 'Searching for missing details…', 'Writing the steps…', 'Almost there…'];
+async function runImport(input){
+  if (!settings().key){ closeSheet(); toast('First, add your free Gemini key.'); return openSettings(input); }
+  const s = sheet(`<div class="loading"><div class="spinner"></div><h2>Building your recipe</h2><p class="msg" id="lm">${LOAD_MSGS[0]}</p>
+    <p class="hint">${esc(platformOf(input.url))} · usually 10–40 seconds</p></div>`);
+  let i = 0; const iv = setInterval(() => { const m = $('#lm'); if (m) m.textContent = LOAD_MSGS[Math.min(++i, LOAD_MSGS.length - 1)]; }, 6000);
+  try {
+    const r = await importRecipe(input);
+    clearInterval(iv);
+    if (!r.ingredients.length || !r.steps.length) throw new Error('Couldn’t find a full recipe in that post. Paste the caption text and try again.');
+    await DB.put(r);
+    closeSheet(); toast('Recipe saved ✅');
+    go('recipes', 'detail', r.id);
+  } catch (e){
+    clearInterval(iv);
+    sheet(`<h2>Hmm, that didn’t work</h2><p>${esc(e.message === 'NO_KEY' ? 'Add your Gemini key in Settings.' : e.message)}</p>
+      <div class="row"><button class="btn ghost" id="eClose">Close</button><button class="btn" id="eRetry" style="flex:1">Edit & try again</button></div>`);
+    $('#eClose').onclick = closeSheet;
+    $('#eRetry').onclick = () => openAdd(input);
+  }
+}
+
+/* ============ Recipe detail ============ */
+let scaleServ = {};
+async function renderDetail(id){
+  const r = await DB.get(id);
+  if (!r){ return go('recipes', 'list', null, false); }
+  setTop('Recipe', true);
+  const serv = scaleServ[id] || r.servings;
+  const f = serv / r.servings;
+  const checked = LS.get('chk_' + id, []);
+  let lastGroup = null;
+  const ingHtml = r.ingredients.map((g, i) => {
+    const head = g.group && g.group !== lastGroup ? `<div class="grp">${esc(g.group)}</div>` : '';
+    lastGroup = g.group;
+    const q = g.qty != null ? fmtQty(g.qty * f) : '';
+    return `${head}<label class="ing ${checked.includes(i) ? 'done' : ''}" style="margin:0;font-weight:400">
+      <input type="checkbox" data-i="${i}" ${checked.includes(i) ? 'checked' : ''}>
+      <span><span class="q">${esc([q, g.unit].filter(Boolean).join(' '))}</span> ${esc(g.item)}${g.note ? `<span style="color:var(--muted)">, ${esc(g.note)}</span>` : ''}</span></label>`;
+  }).join('');
+  $('#view').innerHTML = `
+    <div class="hero">${r.image ? `<img src="${esc(r.image)}" onerror="this.parentNode.insertAdjacentText('afterbegin','🍽️');this.remove()" alt="">` : '🍽️'}
+      <button class="photo-btn" id="photoBtn">📷 ${r.image ? 'Change' : 'Add'} photo</button></div>
+    <h2 class="d-title">${esc(r.title)}</h2>
+    ${r.description ? `<div style="color:var(--muted)">${esc(r.description)}</div>` : ''}
+    <div class="chips">
+      ${r.prep_minutes ? `<span class="chip">Prep ${minsText(r.prep_minutes)}</span>` : ''}
+      ${r.cook_minutes ? `<span class="chip">Cook ${minsText(r.cook_minutes)}</span>` : ''}
+      ${r.cuisine ? `<span class="chip">${esc(r.cuisine)}</span>` : ''}
+      <span class="chip">${esc(r.platform)}${r.creator ? ' · ' + esc(r.creator) : ''}</span>
+      <span class="chip conf-${esc(r.confidence)}">● ${esc(r.confidence)} confidence</span>
+    </div>
+    ${r.confidence !== 'high' && r.confidence_note ? `<div class="note">⚠️ ${esc(r.confidence_note)}</div>` : ''}
+    <div class="actions">
+      <button class="btn cookbtn" id="cookBtn">👨‍🍳 Start Cooking</button>
+      <button class="btn ghost" id="shopBtn">🛒 Add to list</button>
+      ${r.source_url ? `<a class="btn ghost" style="text-align:center;text-decoration:none" href="${esc(r.source_url)}" target="_blank" rel="noopener">▶️ Original</a>` : '<span></span>'}
+    </div>
+    <div class="section">
+      <h3>🥕 Ingredients</h3>
+      <div class="serv"><button id="sMinus" aria-label="Fewer servings">−</button><span class="n">${serv}</span><button id="sPlus" aria-label="More servings">+</button>
+        <span style="color:var(--muted)">servings${serv !== r.servings ? ` (original ${r.servings})` : ''}</span></div>
+      ${ingHtml}
+    </div>
+    <div class="section"><h3>🔥 Steps</h3><ol class="steps">${r.steps.map(s => `<li><span>${esc(s.text)}${s.minutes ? ` <span class="chip">⏱ ${minsText(s.minutes)}</span>` : ''}</span></li>`).join('')}</ol></div>
+    ${r.tips.length ? `<div class="section"><h3>💡 Tips</h3><ul class="tips">${r.tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}
+    <div class="section"><h3>✨ Make it better</h3>
+      <div id="betterBox">${r.better ? `<div class="better">${esc(r.better)}</div>` : '<p class="hint">Flavor boosts, mistakes to avoid, swaps, and realistic serving sizes.</p>'}</div>
+      <button class="btn ghost wide" id="betterBtn" style="margin-top:10px">${r.better ? 'Refresh suggestions' : 'Get suggestions'}</button></div>
+    <div class="row" style="justify-content:space-between;margin-top:20px">
+      <button class="btn ghost small" id="editBtn">✏️ Edit</button>
+      <button class="btn ghost small" id="delBtn" style="color:var(--bad)">🗑 Delete</button>
+    </div>`;
+  $('#sMinus').onclick = () => { scaleServ[id] = Math.max(1, serv - 1); renderDetail(id); };
+  $('#sPlus').onclick = () => { scaleServ[id] = serv + 1; renderDetail(id); };
+  document.querySelectorAll('.ing input').forEach(c => c.onchange = () => {
+    const i = +c.dataset.i; let a = LS.get('chk_' + id, []);
+    a = c.checked ? [...a, i] : a.filter(x => x !== i); LS.set('chk_' + id, a);
+    c.closest('.ing').classList.toggle('done', c.checked);
+  });
+  $('#cookBtn').onclick = () => startCook(r, f);
+  $('#shopBtn').onclick = () => addToShopping(r, f);
+  $('#photoBtn').onclick = () => pickPhoto(r);
+  $('#delBtn').onclick = async () => { if (confirmInline()) { await DB.del(id); toast('Deleted'); history.back(); } };
+  $('#editBtn').onclick = () => openEdit(r);
+  $('#betterBtn').onclick = async () => {
+    const box = $('#betterBox'); box.innerHTML = '<div class="spinner"></div>';
+    try { r.better = await makeItBetter(r); await DB.put(r); renderDetail(id); }
+    catch (e){ box.innerHTML = `<p style="color:var(--bad)">${esc(e.message === 'NO_KEY' ? 'Add your Gemini key in Settings ⚙️.' : e.message)}</p>`; }
+  };
+}
+// Two-tap delete instead of a blocking confirm() dialog
+let delArmed = 0;
+function confirmInline(){
+  if (Date.now() - delArmed < 3000) return true;
+  delArmed = Date.now(); toast('Tap Delete again to confirm'); return false;
+}
+
+function pickPhoto(r){
+  const inp = $('#photoInput'); inp.value = '';
+  inp.onchange = () => {
+    const file = inp.files[0]; if (!file) return;
+    const img = new Image(); const url = URL.createObjectURL(file);
+    img.onload = async () => {
+      const max = 1200, sc = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = img.width * sc; c.height = img.height * sc;
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      r.image = c.toDataURL('image/jpeg', 0.8); URL.revokeObjectURL(url);
+      await DB.put(r); renderDetail(r.id); toast('Photo saved');
+    };
+    img.src = url;
+  };
+  inp.click();
+}
+
+function openEdit(r){
+  const ingTxt = r.ingredients.map(i => [i.qty ?? '', i.unit, i.item + (i.note ? ', ' + i.note : '')].filter(x => x !== '').join(' | ')).join('\n');
+  sheet(`<h2>Edit recipe</h2>
+    <label>Title</label><input type="text" id="eT" value="${esc(r.title)}">
+    <label>Servings (original)</label><input type="text" id="eS" inputmode="numeric" value="${r.servings}">
+    <label>Ingredients <span class="hint">one per line: amount | unit | item</span></label><textarea id="eI" style="min-height:180px">${esc(ingTxt)}</textarea>
+    <label>Steps <span class="hint">one per line</span></label><textarea id="eSt" style="min-height:180px">${esc(r.steps.map(s => s.text).join('\n'))}</textarea>
+    <div class="row" style="margin-top:16px"><button class="btn ghost" id="eC">Cancel</button><button class="btn" id="eSave" style="flex:1">Save</button></div>`);
+  $('#eC').onclick = closeSheet;
+  $('#eSave').onclick = async () => {
+    r.title = $('#eT').value.trim() || r.title;
+    r.servings = Math.max(1, parseInt($('#eS').value) || r.servings);
+    r.ingredients = $('#eI').value.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
+      const p = l.split('|').map(x => x.trim());
+      if (p.length >= 3){ const [item, ...note] = p.slice(2).join(' ').split(','); return { qty: p[0] === '' || isNaN(+p[0]) ? null : +p[0], unit: p[1], item: item.trim(), note: note.join(',').trim(), group: '' }; }
+      return { qty: null, unit: '', item: l, note: '', group: '' };
+    });
+    const old = r.steps;
+    r.steps = $('#eSt').value.split('\n').map(l => l.trim()).filter(Boolean).map((t, i) => ({ text: t, minutes: old[i] && old[i].text === t ? old[i].minutes : (t.match(/(\d+)\s*(?:min|minute)/i) ? +RegExp.$1 : null) }));
+    delete scaleServ[r.id];
+    await DB.put(r); closeSheet(); renderDetail(r.id); toast('Saved');
+  };
+}
+
+/* ============ Cook mode ============ */
+let wakeLock = null, cookCtx = null;
+async function lockScreen(){
+  try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch {}
+}
+document.addEventListener('visibilitychange', () => { if (cookCtx && document.visibilityState === 'visible') lockScreen(); });
+
+function startCook(r, f){
+  cookCtx = { r, f, i: 0, side: false };
+  lockScreen();
+  try { document.documentElement.requestFullscreen?.(); } catch {}
+  history.pushState({ ...state, cooking: true }, '');
+  drawCook();
+}
+function endCook(){
+  cookCtx = null; $('#cookHost').innerHTML = '';
+  try { wakeLock?.release(); } catch {} wakeLock = null;
+  if (document.fullscreenElement) document.exitFullscreen?.();
+}
+window.addEventListener('popstate', () => { if (cookCtx) endCook(); });
+
+function drawCook(){
+  const { r, f, i, side } = cookCtx;
+  const s = r.steps[i]; const n = r.steps.length;
+  // highlight ingredients mentioned in this step
+  const words = s.text.toLowerCase();
+  const ing = r.ingredients.map(g => {
+    // match on the main noun (last real word), e.g. "chicken broth" -> "broth"
+    const key = g.item.toLowerCase().replace(/[^a-z ]/g, ' ').split(' ').filter(w => w.length > 2 && !['and','the','for','with'].includes(w));
+    const main = key[key.length - 1] || '';
+    const hit = main && words.includes(main.replace(/s$/, ''));
+    const q = g.qty != null ? fmtQty(g.qty * f) : '';
+    return `<div class="ing" style="${hit ? 'color:var(--accent2);font-weight:700' : ''}"><span><span class="q">${esc([q, g.unit].filter(Boolean).join(' '))}</span> ${esc(g.item)}</span></div>`;
+  }).join('');
+  $('#cookHost').innerHTML = `<div id="cook">
+    <div class="bar"><button class="iconbtn" id="cX" aria-label="Exit">✕</button><div class="ttl">${esc(r.title)}</div>
+      <button class="btn ghost small" id="cIng">${side ? 'Hide' : '🥕 Ingredients'}</button></div>
+    <div class="prog"><div style="width:${((i + 1) / n) * 100}%"></div></div>
+    <div class="stage">
+      <div class="stepwrap" id="cTap"><div class="stepno">Step ${i + 1} of ${n}</div><div class="steptext">${esc(s.text)}</div></div>
+      <div class="side ${side ? '' : 'hidden'}">${ing}</div>
+    </div>
+    <div class="nav">
+      <button class="btn ghost" id="cPrev" ${i === 0 ? 'disabled style="opacity:.35"' : ''}>◀ Back</button>
+      ${s.minutes ? `<button class="btn ghost timer" id="cTimer">⏱ ${minsText(s.minutes)}</button>` : '<span></span>'}
+      <button class="btn" id="cNext">${i === n - 1 ? 'Done ✓' : 'Next ▶'}</button>
+    </div></div>`;
+  $('#cX').onclick = () => history.back();
+  $('#cIng').onclick = () => { cookCtx.side = !side; drawCook(); };
+  $('#cPrev').onclick = () => { if (i > 0){ cookCtx.i--; drawCook(); } };
+  $('#cNext').onclick = () => { if (i < n - 1){ cookCtx.i++; drawCook(); } else { toast('Enjoy! 🍽️'); history.back(); } };
+  $('#cTap').onclick = e => { if (e.clientX > window.innerWidth * 0.35) $('#cNext').click(); else $('#cPrev').click(); };
+  if (s.minutes) $('#cTimer').onclick = () => addTimer(`Step ${i + 1}`, s.minutes);
+}
+
+/* ============ Timers ============ */
+const timers = [];
+function addTimer(label, minutes){
+  timers.push({ id: uid(), label, end: Date.now() + minutes * 60000, rang: false });
+  toast(`Timer set: ${minsText(minutes)}`);
+  tickTimers();
+}
+function beep(){
+  try {
+    const a = new (window.AudioContext || window.webkitAudioContext)();
+    [0, .35, .7].forEach(t => { const o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; o.connect(g); g.connect(a.destination);
+      g.gain.setValueAtTime(.4, a.currentTime + t); o.start(a.currentTime + t); o.stop(a.currentTime + t + .22); });
+  } catch {}
+  navigator.vibrate?.([400, 150, 400, 150, 400]);
+}
+function tickTimers(){
+  const host = $('#timers');
+  host.innerHTML = timers.map(t => {
+    const left = Math.max(0, Math.round((t.end - Date.now()) / 1000));
+    if (left === 0 && !t.rang){ t.rang = true; beep(); }
+    const txt = left ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'DONE!';
+    return `<button class="tpill ${left ? '' : 'ring'}" data-id="${t.id}">⏱ ${esc(t.label)} · ${txt} ${left ? '' : '✕'}</button>`;
+  }).join('');
+  host.querySelectorAll('.tpill').forEach(b => b.onclick = () => {
+    const k = timers.findIndex(t => t.id === b.dataset.id);
+    if (k >= 0 && (timers[k].rang || confirmInline())) { timers.splice(k, 1); tickTimers(); }
+  });
+}
+setInterval(() => { if (timers.length) tickTimers(); }, 1000);
+
+/* ============ Shopping list ============ */
+function addToShopping(r, f){
+  const list = shopping.get();
+  let added = 0;
+  r.ingredients.forEach(g => {
+    const item = g.item.trim(); if (!item) return;
+    const qty = g.qty != null ? g.qty * f : null;
+    const ex = list.find(x => !x.done && x.item.toLowerCase() === item.toLowerCase() && x.unit === g.unit);
+    if (ex){ if (qty != null && ex.qty != null) ex.qty += qty; if (!ex.from.includes(r.title)) ex.from.push(r.title); }
+    else list.push({ id: uid(), item, unit: g.unit, qty, done: false, from: [r.title] });
+    added++;
+  });
+  shopping.set(list); toast(`Added ${added} items to Shopping 🛒`);
+}
+function renderShop(){
+  setTop('Shopping List', false);
+  const list = shopping.get();
+  const open = list.filter(x => !x.done), done = list.filter(x => x.done);
+  const row = x => `<label class="shop-item ${x.done ? 'done' : ''}" style="margin:0;font-weight:400">
+    <input type="checkbox" data-id="${x.id}" ${x.done ? 'checked' : ''}>
+    <span class="x"><b>${esc([fmtQty(x.qty), x.unit].filter(Boolean).join(' '))}</b> ${esc(x.item)}${x.from.length ? `<span class="src">${esc(x.from.join(', '))}</span>` : ''}</span></label>`;
+  $('#view').innerHTML = `
+    <div class="row" style="margin-bottom:12px"><input type="text" id="sAdd" placeholder="Add an item (e.g. paper towels)" style="flex:1"><button class="btn" id="sAddBtn">Add</button></div>
+    ${!list.length ? '<div class="empty"><div class="big">🛒</div><p>Your list is empty.<br>Open a recipe and tap <b>Add to list</b>.</p></div>' : ''}
+    ${open.map(row).join('')}
+    ${done.length ? `<div class="grp" style="margin-top:18px">In the cart (${done.length})</div>${done.map(row).join('')}` : ''}
+    ${list.length ? `<div class="row" style="margin-top:18px"><button class="btn ghost small" id="sClearDone">Clear checked</button>
+      <button class="btn ghost small" id="sCopy">📋 Copy list</button><button class="btn ghost small" id="sClearAll" style="color:var(--bad)">Clear all</button></div>` : ''}`;
+  const add = () => { const v = $('#sAdd').value.trim(); if (!v) return; const l = shopping.get(); l.unshift({ id: uid(), item: v, unit: '', qty: null, done: false, from: [] }); shopping.set(l); renderShop(); };
+  $('#sAddBtn').onclick = add; $('#sAdd').onkeydown = e => { if (e.key === 'Enter') add(); };
+  document.querySelectorAll('.shop-item input').forEach(c => c.onchange = () => {
+    const l = shopping.get(); const x = l.find(y => y.id === c.dataset.id); if (x) x.done = c.checked; shopping.set(l); renderShop();
+  });
+  if (list.length){
+    $('#sClearDone').onclick = () => { shopping.set(shopping.get().filter(x => !x.done)); renderShop(); };
+    $('#sClearAll').onclick = () => { if (confirmInline()) { shopping.set([]); renderShop(); } };
+    $('#sCopy').onclick = async () => {
+      const txt = open.map(x => `☐ ${[fmtQty(x.qty), x.unit, x.item].filter(Boolean).join(' ')}`).join('\n');
+      try { await navigator.clipboard.writeText(txt); toast('Copied, paste it into a text or notes'); } catch { toast('Couldn’t copy'); }
+    };
+  }
+}
+
+/* ============ Settings ============ */
+function openSettings(pending){
+  const s = settings();
+  sheet(`<h2>Settings</h2>
+    <label for="kKey">Gemini API key (free)</label>
+    <input type="password" id="kKey" placeholder="Paste your key" value="${esc(s.key)}" autocomplete="off">
+    <div class="hint">Get one free at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. It stays on this phone only.</div>
+    <label for="kModel">AI model</label>
+    <input type="text" id="kModel" placeholder="Auto (picks the best free Flash model)" value="${esc(s.model)}">
+    <div class="hint">Leave blank for auto. ${LS.get('autoModel', '') ? 'Currently using: ' + esc(LS.get('autoModel', '')) : ''}</div>
+    <div class="row" style="margin-top:14px"><button class="btn ghost" id="kTest">Test key</button><button class="btn" id="kSave" style="flex:1">Save</button></div>
+    <div id="kMsg" class="hint"></div>
+    <label style="margin-top:24px">Backup</label>
+    <div class="row"><button class="btn ghost small" id="bExp">⬇ Export recipes</button><button class="btn ghost small" id="bImp">⬆ Import backup</button></div>
+    <input type="file" id="bFile" accept="application/json" class="hidden">
+    <div class="hint" style="margin-top:20px">Recipe Box v1 · recipes are stored on this device.</div>`);
+  const save = () => { LS.set('settings', { key: $('#kKey').value.trim(), model: $('#kModel').value.trim() }); LS.set('autoModel', ''); };
+  $('#kSave').onclick = () => { save(); closeSheet(); toast('Saved'); if (pending && (pending.url || pending.caption)) runImport(pending); };
+  $('#kTest').onclick = async () => {
+    save(); $('#kMsg').textContent = 'Testing…';
+    try { const t = await gemini([{ text: 'Reply with exactly: Ready to cook!' }]); $('#kMsg').innerHTML = `✅ Works (${esc(LS.get('autoModel', '') || settings().model)}): ${esc(t.trim().slice(0, 60))}`; }
+    catch (e){ $('#kMsg').innerHTML = `<span style="color:var(--bad)">❌ ${esc(e.message === 'NO_KEY' ? 'Paste a key first.' : e.message)}</span>`; }
+  };
+  $('#bExp').onclick = async () => {
+    const data = JSON.stringify({ app: 'recipe-box', version: 1, recipes: await DB.all(), shopping: shopping.get() });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
+    a.download = `recipe-box-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+  };
+  $('#bImp').onclick = () => $('#bFile').click();
+  $('#bFile').onchange = async e => {
+    try { const j = JSON.parse(await e.target.files[0].text()); for (const r of j.recipes || []) await DB.put(r); if (j.shopping) shopping.set(j.shopping);
+      toast(`Imported ${(j.recipes || []).length} recipes`); closeSheet(); render(); }
+    catch { toast('That file isn’t a Recipe Box backup'); }
+  };
+}
+
+/* ============ Boot: handle Android "Share to Recipe Box" ============ */
+(function boot(){
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  const p = new URLSearchParams(location.search);
+  const title = p.get('title') || '', text = p.get('text') || '', url = p.get('url') || '';
+  history.replaceState(state, '', location.pathname);
+  render();
+  if (title || text || url){
+    const link = findUrl(url) || findUrl(text) || findUrl(title);
+    // Whatever text came with the share (often the caption) helps the AI
+    const caption = [title, text].join('\n').replace(link, '').trim();
+    openAdd({ url: link, caption, auto: true });
+  }
+})();
+</script>
+</body>
+</html>
