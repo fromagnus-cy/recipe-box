@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1b1512">
-<title>Recipe Box</title>
+<title>H&amp;J's Recipe Box</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -115,7 +115,7 @@ ul.tips{margin:0;padding-left:20px} ul.tips li{margin:6px 0}
 
 <header class="top" id="topbar">
   <button class="iconbtn hidden" id="backBtn" aria-label="Back">←</button>
-  <h1 id="pageTitle">Recipe Box</h1>
+  <h1 id="pageTitle">H&amp;J's Recipe Box</h1>
   <button class="iconbtn" id="settingsBtn" aria-label="Settings">⚙️</button>
 </header>
 
@@ -356,14 +356,14 @@ async function render(){
 
 /* ============ Recipe list ============ */
 async function renderList(){
-  setTop('Recipe Box', false);
+  setTop("H&J's Recipe Box", false);
   const all = (await DB.all()).sort((a, b) => b.created - a.created);
   const q = state.q.toLowerCase();
   const list = all.filter(r => !q || (r.title + ' ' + r.cuisine + ' ' + r.creator + ' ' + r.ingredients.map(i => i.item).join(' ')).toLowerCase().includes(q));
   $('#view').innerHTML = `
     <input class="search" id="q" placeholder="Search recipes or ingredients…" value="${esc(state.q)}">
     ${!all.length ? `<div class="empty"><div class="big">🍳</div><p><b>No recipes yet.</b></p>
-      <p>Find a recipe video on Facebook, TikTok, Instagram, or YouTube, tap <b>Share</b>, and pick <b>Recipe Box</b>.</p>
+      <p>Find a recipe video on Facebook, TikTok, Instagram, or YouTube, tap <b>Share</b>, and pick <b>H&amp;J Recipes</b>.</p>
       <p>Or tap <b>＋ Add</b> and paste a link.</p></div>` :
       `<div class="grid">${list.map(r => `
         <button class="rcard" data-id="${r.id}">
@@ -687,7 +687,7 @@ function openSettings(pending){
     <label style="margin-top:24px">Backup</label>
     <div class="row"><button class="btn ghost small" id="bExp">⬇ Export recipes</button><button class="btn ghost small" id="bImp">⬆ Import backup</button></div>
     <input type="file" id="bFile" accept="application/json" class="hidden">
-    <div class="hint" style="margin-top:20px">Recipe Box v1 · recipes are stored on this device.</div>`);
+    <div class="hint" style="margin-top:20px">H&amp;J's Recipe Box v1.1 · recipes are stored on this device.</div>`);
   const save = () => { LS.set('settings', { key: $('#kKey').value.trim(), model: $('#kModel').value.trim() }); LS.set('autoModel', ''); };
   $('#kSave').onclick = () => { save(); closeSheet(); toast('Saved'); if (pending && (pending.url || pending.caption)) runImport(pending); };
   $('#kTest').onclick = async () => {

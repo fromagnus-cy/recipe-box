@@ -1,5 +1,5 @@
 // Recipe Box service worker: caches the app shell so it opens offline.
-const CACHE = 'recipe-box-v1';
+const CACHE = 'recipe-box-v2';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
