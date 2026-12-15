@@ -239,7 +239,8 @@ async function apiErr(r){
   return msg;
 }
 const TOOLSETS = { full: [{ url_context: {} }, { google_search: {} }], url: [{ url_context: {} }], none: null };
-async function gemini(parts, { tools = false, temperature = 0.3 } = {}){
+async function gemini(parts, { tools = false, temperature = 0.3, onStatus = null } = {}){
+  let busy = false;
   const { key } = settings();
   if (!key) throw new Error('NO_KEY');
   const models = await modelList(key);
@@ -253,18 +254,25 @@ async function gemini(parts, { tools = false, temperature = 0.3 } = {}){
   for (const [m, t] of attempts){
     const body = { contents: [{ role: 'user', parts }], generationConfig: { temperature } };
     if (TOOLSETS[t]) body.tools = TOOLSETS[t];
-    r = await fetch(`${API}/models/${m}:generateContent`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body)
-    });
+    // Busy/overloaded errors (500/503) are usually brief: wait and retry the same model, then move on
+    for (let tryNo = 0; tryNo < 2; tryNo++){
+      r = await fetch(`${API}/models/${m}:generateContent`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body)
+      });
+      if (![500, 502, 503, 504].includes(r.status) || tryNo === 1) break;
+      onStatus && onStatus("Google's AI is busy, retrying…");
+      await new Promise(res => setTimeout(res, 3000));
+    }
     if (r.ok){ if (tools) LS.set('goodCombo', { m, t }); LS.set('autoModel', m + (t !== 'none' ? ` (${t === 'full' ? 'web search' : 'link reading'})` : '')); break; }
     if (r.status === 400 || r.status === 403){
       const txt = await r.clone().text();
       if (/API key/i.test(txt)) throw new Error(await apiErr(r));
     }
+    if ([500, 502, 503, 504].includes(r.status)){ busy = true; onStatus && onStatus('Trying a backup AI model…'); continue; }
     if (![400, 403, 404, 429].includes(r.status)) break; // real error, stop
     lastErr = r;
   }
-  if (!r.ok) throw new Error(await apiErr(r));
+  if (!r.ok){ if (busy && r.status !== 429) throw new Error("Google's free AI is overloaded right now (not your fault, and not your limit). Wait 10–15 minutes and tap Try again. Your link is saved in the box."); throw new Error(await apiErr(r)); }
   const j = await r.json();
   const text = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
   if (!text) throw new Error('The AI returned nothing. Try again.');
@@ -295,7 +303,8 @@ const RECIPE_SHAPE = `Return ONLY one JSON object, no other text, in exactly thi
 }
 Rules: qty must be a number (use decimals, e.g. 0.25) or null for 'to taste'. "group" is optional (use for sauce/marinade etc). "minutes" on a step is only for waiting/cooking time, else null. Break long steps into short ones. Use US measurements.`;
 
-async function importRecipe({ url, caption }){
+async function importRecipe(input){
+  const { url, caption } = input;
   const plat = platformOf(url);
   const parts = [];
   let tools = true;
@@ -314,7 +323,7 @@ Your job: produce the full recipe so I can recreate this exact dish.
 
 ${RECIPE_SHAPE}` });
   }
-  const raw = await gemini(parts, { tools });
+  const raw = await gemini(parts, { tools, onStatus: input.onStatus });
   const d = parseJSON(raw);
   const yt = youtubeId(url);
   return {
@@ -427,7 +436,7 @@ async function runImport(input){
     <p class="hint">${esc(platformOf(input.url))} · usually 10–40 seconds</p></div>`);
   let i = 0; const iv = setInterval(() => { const m = $('#lm'); if (m) m.textContent = LOAD_MSGS[Math.min(++i, LOAD_MSGS.length - 1)]; }, 6000);
   try {
-    const r = await importRecipe(input);
+    const r = await importRecipe({ ...input, onStatus: t => { clearInterval(iv); const m = $('#lm'); if (m) m.textContent = t; } });
     clearInterval(iv);
     if (!r.ingredients.length || !r.steps.length) throw new Error('Couldn’t find a full recipe in that post. Paste the caption text and try again.');
     await DB.put(r);
@@ -436,9 +445,10 @@ async function runImport(input){
   } catch (e){
     clearInterval(iv);
     sheet(`<h2>Hmm, that didn’t work</h2><p>${esc(e.message === 'NO_KEY' ? 'Add your Gemini key in Settings.' : e.message)}</p>
-      <div class="row"><button class="btn ghost" id="eClose">Close</button><button class="btn" id="eRetry" style="flex:1">Edit & try again</button></div>`);
+      <div class="row"><button class="btn ghost" id="eClose">Close</button><button class="btn ghost" id="eRetry">Edit</button><button class="btn" id="eAgain" style="flex:1">Try again</button></div>`);
     $('#eClose').onclick = closeSheet;
     $('#eRetry').onclick = () => openAdd(input);
+    $('#eAgain').onclick = () => runImport(input);
   }
 }
 
@@ -702,7 +712,7 @@ function openSettings(pending){
     <label style="margin-top:24px">Backup</label>
     <div class="row"><button class="btn ghost small" id="bExp">⬇ Export recipes</button><button class="btn ghost small" id="bImp">⬆ Import backup</button></div>
     <input type="file" id="bFile" accept="application/json" class="hidden">
-    <div class="hint" style="margin-top:20px">H&amp;J's Recipe Box v1.2 · recipes are stored on this device.</div>`);
+    <div class="hint" style="margin-top:20px">H&amp;J's Recipe Box v1.3 · recipes are stored on this device.</div>`);
   const save = () => { LS.set('settings', { key: $('#kKey').value.trim(), model: $('#kModel').value.trim() }); LS.set('autoModel', ''); LS.set('modelList', null); LS.set('goodCombo', null); };
   $('#kSave').onclick = () => { save(); closeSheet(); toast('Saved'); if (pending && (pending.url || pending.caption)) runImport(pending); };
   $('#kTest').onclick = async () => {
