@@ -109,6 +109,15 @@ ul.tips{margin:0;padding-left:20px} ul.tips li{margin:6px 0}
 .loading{text-align:center;padding:20px 10px}
 .loading .msg{color:var(--muted)}
 .better{white-space:pre-wrap}
+.jobs{display:flex;flex-direction:column;gap:10px;margin-bottom:14px}
+.job{display:flex;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px}
+.job.failed{border-color:#6b3a2e}
+.jicon{flex:none;width:28px;display:grid;place-items:start center;font-size:22px;padding-top:2px}
+.jbody{flex:1;min-width:0}
+.jmeta{color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.jmsg{font-size:14px;margin-top:4px}
+.job.failed .jmsg{color:#f3b4a8}
+.spin-sm{width:22px;height:22px;border:3px solid var(--card2);border-top-color:var(--accent);border-radius:50%;animation:spin 1s linear infinite}
 </style>
 </head>
 <body>
@@ -133,37 +142,11 @@ ul.tips{margin:0;padding-left:20px} ul.tips li{margin:6px 0}
 <div class="tlist" id="timers"></div>
 <input type="file" id="photoInput" accept="image/*" class="hidden">
 
+<script src="ai.js"></script>
 <script>
 "use strict";
-/* ============ Storage (IndexedDB for recipes, localStorage for small stuff) ============ */
-const DB = (() => {
-  let dbp;
-  function open(){
-    if (dbp) return dbp;
-    dbp = new Promise((res, rej) => {
-      const r = indexedDB.open('recipe-box', 1);
-      r.onupgradeneeded = () => r.result.createObjectStore('recipes', { keyPath: 'id' });
-      r.onsuccess = () => res(r.result);
-      r.onerror = () => rej(r.error);
-    });
-    return dbp;
-  }
-  async function tx(mode, fn){
-    const db = await open();
-    return new Promise((res, rej) => {
-      const t = db.transaction('recipes', mode); const s = t.objectStore('recipes');
-      const out = fn(s);
-      t.oncomplete = () => res(out && out.result !== undefined ? out.result : out);
-      t.onerror = () => rej(t.error);
-    });
-  }
-  return {
-    all: () => tx('readonly', s => s.getAll()),
-    get: id => tx('readonly', s => s.get(id)),
-    put: r => tx('readwrite', s => s.put(r)),
-    del: id => tx('readwrite', s => s.delete(id)),
-  };
-})();
+/* ============ Storage: recipes live in IndexedDB (ai.js); small UI bits in localStorage ============ */
+const DB = RBDB.recipes;
 const LS = {
   get(k, d){ try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v){ localStorage.setItem(k, JSON.stringify(v)); }
@@ -172,25 +155,11 @@ const LS = {
 /* ============ Helpers ============ */
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const uid = rbUid;
 function toast(msg, ms = 2600){
   document.querySelectorAll('.toast').forEach(x => x.remove());
   const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
   document.body.appendChild(t); setTimeout(() => t.remove(), ms);
-}
-function findUrl(s){ const m = String(s || '').match(/https?:\/\/[^\s"'<>]+/i); return m ? m[0].replace(/[).,]+$/, '') : ''; }
-function platformOf(url){
-  const u = (url || '').toLowerCase();
-  if (/youtube\.com|youtu\.be/.test(u)) return 'YouTube';
-  if (/tiktok\.com/.test(u)) return 'TikTok';
-  if (/instagram\.com/.test(u)) return 'Instagram';
-  if (/facebook\.com|fb\.watch|fb\.com/.test(u)) return 'Facebook';
-  if (/pinterest\./.test(u)) return 'Pinterest';
-  return u ? 'Website' : 'Text';
-}
-function youtubeId(url){
-  const m = String(url).match(/(?:youtu\.be\/|v=|shorts\/|embed\/|live\/)([A-Za-z0-9_-]{11})/);
-  return m ? m[1] : null;
 }
 // Pretty fractions for scaled amounts
 function fmtQty(q){
@@ -205,194 +174,6 @@ function fmtQty(q){
   return (w ? w : '') + (best[1] ? best[1] : (w ? '' : '0'));
 }
 const minsText = m => !m ? '' : m >= 60 ? `${Math.floor(m/60)}h${m%60 ? ' ' + (m%60) + 'm' : ''}` : `${m}m`;
-
-/* ============ Gemini (free tier) ============ */
-const API = 'https://generativelanguage.googleapis.com/v1beta';
-function settings(){ return LS.get('settings', { key: '', model: '' }); }
-
-// Returns a list of models to try, best first. Free tier quotas differ by model,
-// so if one is out of free quota we fall back to the next.
-async function modelList(key){
-  const s = settings();
-  if (s.model) return [s.model];
-  const cached = LS.get('modelList', null);
-  if (cached && cached.t > Date.now() - 86400000) return cached.list;
-  const r = await fetch(`${API}/models?pageSize=200`, { headers: { 'x-goog-api-key': key } });
-  if (!r.ok) throw new Error(await apiErr(r));
-  const j = await r.json();
-  const ver = n => { const m = n.match(/gemini-(\d+(?:\.\d+)?)/); return m ? parseFloat(m[1]) : 0; };
-  const all = (j.models || [])
-    .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
-    .map(m => m.name.replace(/^models\//, ''))
-    .filter(n => /^gemini-[\d.]+-flash/.test(n) && !/image|tts|audio|live|embed|exp|thinking|\d{3}$/.test(n));
-  // full Flash before Lite; stable before preview; newest first
-  all.sort((a, b) => (/lite/.test(a) - /lite/.test(b)) || (/preview/.test(a) - /preview/.test(b)) || (ver(b) - ver(a)));
-  const list = [...new Set([...all, 'gemini-2.5-flash', 'gemini-2.5-flash-lite'])].slice(0, 6);
-  LS.set('modelList', { t: Date.now(), list });
-  return list;
-}
-async function apiErr(r){
-  let msg = `Error ${r.status}`;
-  try { const j = await r.json(); msg = j.error?.message || msg; } catch {}
-  if (r.status === 429) msg = 'The free AI limit is used up for today on every model I tried. It resets at 2 AM Central. (' + msg.split('.')[0] + ')';
-  if (r.status === 400 && /API key/i.test(msg)) msg = 'Your Gemini key looks wrong. Check it in Settings ⚙️.';
-  return msg;
-}
-const TOOLSETS = { full: [{ url_context: {} }, { google_search: {} }], url: [{ url_context: {} }], none: null };
-// Diagnostic log: every AI attempt is recorded so problems can be traced exactly (Settings > Problem log)
-function logAttempt(o){ const l = LS.get('errLog', []); l.unshift({ t: new Date().toLocaleString(), ...o }); LS.set('errLog', l.slice(0, 30)); }
-const RETRYABLE = ['network', 'timeout', 500, 502, 503, 504];
-async function callOnce(model, body, key, ms){
-  const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), ms);
-  const t0 = Date.now();
-  try {
-    const r = await fetch(`${API}/models/${model}:generateContent`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body), signal: ctl.signal
-    });
-    let detail = '';
-    if (!r.ok){ try { const j = await r.clone().json(); detail = j.error?.message || ''; } catch {} }
-    return { r, status: r.ok ? 200 : r.status, detail, secs: Math.round((Date.now() - t0) / 1000) };
-  } catch (e){
-    // "Failed to fetch" lands here: the connection dropped or never connected
-    return { r: null, status: e.name === 'AbortError' ? 'timeout' : 'network', detail: String(e.message || e), secs: Math.round((Date.now() - t0) / 1000) };
-  } finally { clearTimeout(to); }
-}
-async function gemini(parts, { tools = false, temperature = 0.3, onStatus = null, timeoutMs = 90000, label = 'ai', lowRes = false, maxModels = 6 } = {}){
-  const { key } = settings();
-  if (!key) throw new Error('NO_KEY');
-  const models = (await modelList(key)).slice(0, maxModels);
-  // Google Search grounding isn't on the free tier for newer models, so lighter tool sets come next
-  const toolOrder = tools ? ['full', 'url', 'none'] : ['none'];
-  const good = LS.get('goodCombo', null);
-  let attempts = [];
-  for (const m of models) for (const t of toolOrder) attempts.push([m, t]);
-  if (good && tools) attempts.sort((a, b) => ((b[0] === good.m && b[1] === good.t) - (a[0] === good.m && a[1] === good.t)));
-  const seen = new Set(); let last = null; let quotaSkips = 0; let netStreak = 0;
-  for (const [m, t] of attempts){
-    const body = { contents: [{ role: 'user', parts }], generationConfig: { temperature } };
-    if (lowRes) body.generationConfig.mediaResolution = 'MEDIA_RESOLUTION_LOW'; // ~3x fewer tokens for video
-    if (TOOLSETS[t]) body.tools = TOOLSETS[t];
-    let res;
-    for (let tryNo = 0; tryNo < 2; tryNo++){
-      res = await callOnce(m, body, key, timeoutMs);
-      logAttempt({ job: label, model: m, tools: t, status: res.status, secs: res.secs, detail: (res.detail || '').slice(0, 140) });
-      if (res.status === 400 && /resolution/i.test(res.detail) && body.generationConfig.mediaResolution){
-        delete body.generationConfig.mediaResolution; tryNo--; continue; // model doesn't support low-res; retry without
-      }
-      if (!RETRYABLE.includes(res.status) || res.status === 'timeout' || tryNo === 1) break; // don't wait twice on a slow model
-      onStatus && onStatus(res.status === 'network' || res.status === 'timeout' ? 'Connection hiccup, retrying…' : "Google's AI is busy, retrying…");
-      await new Promise(ok => setTimeout(ok, 3000));
-    }
-    last = res; seen.add(res.status);
-    netStreak = res.status === 'network' ? netStreak + 1 : 0;
-    if (netStreak >= 3) break; // the connection itself is down; stop instead of spinning
-    if (res.status === 200){
-      if (tools) LS.set('goodCombo', { m, t });
-      LS.set('autoModel', m + (t !== 'none' ? ` (${t === 'full' ? 'web search' : 'link reading'})` : ''));
-      const j = await res.r.json();
-      const text = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
-      if (text) return text;
-      logAttempt({ job: label, model: m, tools: t, status: 'empty', secs: 0, detail: j.candidates?.[0]?.finishReason || 'no text' });
-      continue;
-    }
-    if ((res.status === 400 || res.status === 403) && /API key/i.test(res.detail)) throw new Error('Your Gemini key looks wrong. Check it in Settings ⚙️.');
-    if (res.status === 429) quotaSkips++;
-    onStatus && onStatus('Trying a backup AI model…');
-    // network/timeout/busy/quota/unsupported: try the next model or tool set
-  }
-  // Every attempt failed: explain the most useful reason
-  if ([...seen].every(x => x === 'network' || x === 'timeout'))
-    throw new Error("Couldn't reach Google's AI. Check your Wi-Fi or signal, and keep this screen open while it builds (switching to another app can cut the connection).");
-  if (seen.has(503) || seen.has(500) || seen.has('timeout') || seen.has('network'))
-    throw new Error("Google's free AI is overloaded or slow right now (not your fault, and not your limit). Wait 10–15 minutes and tap Try again.");
-  if (quotaSkips) throw new Error('The free AI limit is used up for today on every model. It resets at 2 AM Central.');
-  throw new Error(`The AI couldn't do this one (${last?.status}: ${(last?.detail || '').slice(0, 120)}).`);
-}
-function parseJSON(text){
-  let t = text.replace(/```json|```/gi, '');
-  const a = t.indexOf('{'), b = t.lastIndexOf('}');
-  if (a < 0 || b < 0) throw new Error('Could not read the recipe the AI sent back. Try again.');
-  return JSON.parse(t.slice(a, b + 1));
-}
-
-const RECIPE_SHAPE = `Return ONLY one JSON object, no other text, in exactly this shape:
-{
- "title": "dish name",
- "description": "1-2 sentence appetizing summary",
- "creator": "creator/channel name if known, else empty",
- "cuisine": "e.g. Southern, Mexican",
- "servings": 4,
- "prep_minutes": 15,
- "cook_minutes": 30,
- "image_url": "a direct https link to a photo of THIS dish (the video thumbnail or the recipe page's main image) if you found one, else empty",
- "ingredients": [ {"qty": 1.5, "unit": "cup", "item": "all-purpose flour", "note": "sifted", "group": "Batter"} ],
- "steps": [ {"text": "clear, single action step written for someone cooking along", "minutes": 10} ],
- "tips": ["practical tips from the video or that make it turn out better"],
- "confidence": "high | medium | low",
- "confidence_note": "one sentence: where the recipe came from and anything that was estimated"
-}
-Rules: qty must be a number (use decimals, e.g. 0.25) or null for 'to taste'. "group" is optional (use for sauce/marinade etc). "minutes" on a step is only for waiting/cooking time, else null. Break long steps into short ones. Use US measurements.`;
-
-async function ytInfo(url){
-  try { const r = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(url)}`); if (r.ok) return await r.json(); } catch {}
-  return null;
-}
-function textPrompt(url, plat, caption){
-  return `I saved a recipe ${url ? `from ${plat}: ${url}` : 'as text'}.
-${caption ? `Text/caption I copied from the post:\n"""${caption}"""\n` : ''}
-Your job: produce the full recipe so I can recreate this exact dish.
-1. ${url ? 'Read the link with URL context if you can. Social sites often hide content behind logins; use whatever title, caption, or description you can read.' : 'Use the text above.'}
-2. If the ingredients/steps are incomplete, use Google Search if available (creator name + dish name) to find this creator's written recipe or the closest well-reviewed version of the same dish, and fill the gaps.
-3. Never invent a different dish. If you had to rely on a similar recipe or your own knowledge, say so in confidence_note and set confidence to "medium" or "low".
-
-${RECIPE_SHAPE}`;
-}
-async function importRecipe(input){
-  const { url, caption, onStatus } = input;
-  const plat = platformOf(url);
-  let raw;
-  if (plat === 'YouTube' && youtubeId(url)){
-    const info = await ytInfo(url);
-    const extra = [info ? `Video title: "${info.title}" by ${info.author_name}` : '', caption].filter(Boolean).join('\n');
-    try {
-      raw = await gemini([
-        { file_data: { file_uri: `https://www.youtube.com/watch?v=${youtubeId(url)}` } },
-        { text: `Watch this cooking video (audio and visuals) and write out the full recipe so I can recreate it exactly. Estimate amounts you can see but aren't said.${extra ? `\n${extra}` : ''}\n\n${RECIPE_SHAPE}` }
-      ], { onStatus, timeoutMs: 120000, label: 'youtube-video', lowRes: true, maxModels: 2 });
-    } catch (e){
-      if (/key looks wrong/.test(e.message)) throw e;
-      // Plan B: skip watching the video and build it from the title/description/page instead
-      onStatus && onStatus('Couldn’t watch the video. Building it from the video’s title and page instead…');
-      raw = await gemini([{ text: textPrompt(url, plat, extra) }], { tools: true, onStatus, label: 'youtube-text' });
-    }
-  } else {
-    raw = await gemini([{ text: textPrompt(url, plat, caption) }], { tools: true, onStatus, label: plat.toLowerCase() });
-  }
-  const d = parseJSON(raw);
-  const yt = youtubeId(url);
-  return {
-    id: uid(), created: Date.now(), source_url: url || '', platform: plat, caption: caption || '',
-    title: d.title || 'Untitled recipe', description: d.description || '', creator: d.creator || '',
-    cuisine: d.cuisine || '', servings: Number(d.servings) || 4,
-    prep_minutes: Number(d.prep_minutes) || 0, cook_minutes: Number(d.cook_minutes) || 0,
-    image: yt ? `https://i.ytimg.com/vi/${yt}/hqdefault.jpg` : (d.image_url || ''),
-    ingredients: (d.ingredients || []).map(i => ({ qty: (i.qty === '' || i.qty == null || isNaN(+i.qty)) ? null : +i.qty, unit: i.unit || '', item: i.item || '', note: i.note || '', group: i.group || '' })),
-    steps: (d.steps || []).map(s => typeof s === 'string' ? { text: s, minutes: null } : { text: s.text || '', minutes: s.minutes ? +s.minutes : null }),
-    tips: d.tips || [], confidence: (d.confidence || 'medium').toLowerCase(), confidence_note: d.confidence_note || '',
-    better: ''
-  };
-}
-
-async function makeItBetter(r){
-  const txt = `Here is a recipe I'm about to cook:\n${JSON.stringify({ title: r.title, servings: r.servings, ingredients: r.ingredients, steps: r.steps.map(s => s.text) })}\n
-Give me practical ways to make it better, in plain text (no markdown symbols like ** or #). Use these short sections with a blank line between:
-FLAVOR BOOSTS: 3 bullets starting with "• "
-TECHNIQUE: 2-3 bullets (common mistakes to avoid, doneness cues)
-SWAPS: 2-3 bullets (healthier or pantry substitutions)
-SERVING SIZE: a realistic portion per person, and what to serve it with.
-Keep each bullet to one sentence.`;
-  return (await gemini([{ text: txt }], { temperature: 0.6, label: 'better' })).replace(/\*\*/g, '').trim();
-}
 
 /* ============ Routing / state ============ */
 let state = { tab: 'recipes', view: 'list', id: null, q: '' };
@@ -426,11 +207,13 @@ async function render(){
 async function renderList(){
   setTop("H&J's Recipe Box", false);
   const all = (await DB.all()).sort((a, b) => b.created - a.created);
+  const jobs = (await RBDB.jobs.all()).sort((a, b) => b.created - a.created);
   const q = state.q.toLowerCase();
   const list = all.filter(r => !q || (r.title + ' ' + r.cuisine + ' ' + r.creator + ' ' + r.ingredients.map(i => i.item).join(' ')).toLowerCase().includes(q));
   $('#view').innerHTML = `
     <input class="search" id="q" placeholder="Search recipes or ingredients…" value="${esc(state.q)}">
-    ${!all.length ? `<div class="empty"><div class="big">🍳</div><p><b>No recipes yet.</b></p>
+    ${jobCards(jobs)}
+    ${!all.length && jobs.length ? '' : !all.length ? `<div class="empty"><div class="big">🍳</div><p><b>No recipes yet.</b></p>
       <p>Find a recipe video on Facebook, TikTok, Instagram, or YouTube, tap <b>Share</b>, and pick <b>H&amp;J Recipes</b>.</p>
       <p>Or tap <b>＋ Add</b> and paste a link.</p></div>` :
       `<div class="grid">${list.map(r => `
@@ -443,6 +226,7 @@ async function renderList(){
   const qi = $('#q');
   qi.oninput = () => { state.q = qi.value; const pos = qi.selectionStart; renderList().then(() => { const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); }); };
   document.querySelectorAll('.rcard').forEach(c => c.onclick = () => go('recipes', 'detail', c.dataset.id));
+  wireJobCards();
 }
 
 /* ============ Add / import ============ */
@@ -462,42 +246,76 @@ function openAdd(pre = {}){
     <label for="aCap">Caption or recipe text <span style="font-weight:400;color:var(--muted)">(optional, but helps a lot)</span></label>
     <textarea id="aCap" placeholder="Tip: on Facebook/Instagram, long-press the post's caption → Copy, then paste it here.">${esc(pre.caption || '')}</textarea>
     <div class="hint">Facebook and Instagram often hide posts from apps. Pasting the caption gives the most accurate recipe.</div>
-    <div class="row" style="margin-top:16px"><button class="btn ghost" id="aCancel">Cancel</button><button class="btn" id="aGo" style="flex:1">Build recipe ✨</button></div>`);
+    <div class="row" style="margin-top:16px"><button class="btn ghost" id="aCancel">Cancel</button><button class="btn" id="aGo" style="flex:1">Build recipe ✨</button></div><div class="hint" style="margin-top:8px">It builds in the background. You can leave the app right away.</div>`);
   $('#aCancel').onclick = closeSheet;
   $('#aGo').onclick = () => {
     const url = findUrl($('#aUrl').value) || '';
     const caption = $('#aCap').value.trim();
     if (!url && !caption) return toast('Paste a link or some recipe text first.');
-    runImport({ url, caption });
+    runImport({ url, caption, jobId: pre.jobId });
   };
   if (pre.auto) $('#aGo').click();
 }
 
-function logText(n = 30){ return LS.get('errLog', []).slice(0, n).map(x => `${x.t} | ${x.job} | ${x.model} | tools:${x.tools} | ${x.status} | ${x.secs}s${x.detail ? ' | ' + x.detail : ''}`).join('\n') || 'No attempts logged yet.'; }
-const LOAD_MSGS = ['Reading the post…', 'Pulling out ingredients…', 'Searching for missing details…', 'Writing the steps…', 'Almost there…'];
-async function runImport(input){
-  if (!settings().key){ closeSheet(); toast('First, add your free Gemini key.'); return openSettings(input); }
-  const s = sheet(`<div class="loading"><div class="spinner"></div><h2>Building your recipe</h2><p class="msg" id="lm">${LOAD_MSGS[0]}</p>
-    <p class="hint">${esc(platformOf(input.url))} · usually 10–60 seconds</p><p class="hint"><b>Keep this screen open</b> until it finishes.</p></div>`);
-  let i = 0; const iv = setInterval(() => { const m = $('#lm'); if (m) m.textContent = LOAD_MSGS[Math.min(++i, LOAD_MSGS.length - 1)]; }, 6000);
-  let importLock = null; try { importLock = await navigator.wakeLock?.request('screen'); } catch {}
+/* ============ Background queue ============ */
+// Kick the background worker. It keeps going even if you leave the app.
+async function kick(){
   try {
-    const r = await importRecipe({ ...input, onStatus: t => { clearInterval(iv); const m = $('#lm'); if (m) m.textContent = t; } });
-    clearInterval(iv);
-    if (!r.ingredients.length || !r.steps.length) throw new Error('Couldn’t find a full recipe in that post. Paste the caption text and try again.');
-    await DB.put(r);
-    try { importLock?.release(); } catch {}
-    closeSheet(); toast('Recipe saved ✅');
-    go('recipes', 'detail', r.id);
-  } catch (e){
-    clearInterval(iv); try { importLock?.release(); } catch {}
-    sheet(`<h2>Hmm, that didn’t work</h2><p>${esc(e.message === 'NO_KEY' ? 'Add your Gemini key in Settings.' : e.message)}</p>
-      <details style="margin:8px 0 14px"><summary class="hint">Technical details (screenshot this for Claude)</summary><pre style="white-space:pre-wrap;font-size:12px;color:var(--muted)">${esc(logText(8))}</pre></details>
-      <div class="row"><button class="btn ghost" id="eClose">Close</button><button class="btn ghost" id="eRetry">Edit</button><button class="btn" id="eAgain" style="flex:1">Try again</button></div>`);
-    $('#eClose').onclick = closeSheet;
-    $('#eRetry').onclick = () => openAdd(input);
-    $('#eAgain').onclick = () => runImport(input);
-  }
+    if ('serviceWorker' in navigator){
+      const reg = await navigator.serviceWorker.ready;
+      try { await reg.sync?.register('recipe-jobs'); } catch {} // retries when back online
+      if (reg.active){ reg.active.postMessage({ type: 'kick' }); return; }
+    }
+  } catch {}
+  processJobs(null); // fallback: no service worker, do it here
+}
+async function runImport(input){
+  const { key } = await getSettings();
+  if (!key){ closeSheet(); toast('First, add your free Gemini key.'); return openSettings(input); }
+  if (input.jobId) await RBDB.jobs.del(input.jobId);
+  await addJob(input);
+  closeSheet();
+  kick();
+  askNotifyOnce();
+  toast('Got it! Building in the background. You can leave the app.', 3500);
+  if (state.tab !== 'recipes' || state.view !== 'list') go('recipes'); else render();
+}
+async function retryJob(id){
+  const j = await RBDB.jobs.get(id); if (!j) return;
+  j.status = 'queued'; j.tries = 0; j.msg = 'Waiting to start…'; j.created = Date.now();
+  await RBDB.jobs.put(j); kick(); render();
+}
+// Ask once for permission to show "Recipe ready" alerts
+async function askNotifyOnce(){
+  if (!('Notification' in window) || Notification.permission !== 'default' || LS.get('askedNotify', false)) return;
+  LS.set('askedNotify', true);
+  sheet(`<h2>🔔 Get a heads-up?</h2><p>I can send a notification when a recipe finishes building, so you don't have to keep checking.</p>
+    <div class="row"><button class="btn ghost" id="nNo">No thanks</button><button class="btn" id="nYes" style="flex:1">Turn on alerts</button></div>`);
+  $('#nNo').onclick = closeSheet;
+  $('#nYes').onclick = async () => { closeSheet(); try { const p = await Notification.requestPermission(); toast(p === 'granted' ? 'Alerts on ✅' : 'Alerts are off. You can turn them on in Settings.'); } catch {} };
+}
+function jobCards(jobs){
+  if (!jobs.length) return '';
+  return `<div class="jobs">${jobs.map(j => `
+    <div class="job ${j.status}">
+      <div class="jicon">${j.status === 'failed' ? '⚠️' : '<div class="spin-sm"></div>'}</div>
+      <div class="jbody"><b>${esc(j.status === 'failed' ? 'Couldn’t build this one' : j.status === 'queued' ? 'In line…' : 'Building your recipe…')}</b>
+        <div class="jmeta">${esc(j.platform)} · ${esc((j.url || j.caption || '').replace(/^https?:\/\/(www\.)?/, '').slice(0, 46))}</div>
+        <div class="jmsg">${esc(j.msg || '')}</div>
+        ${j.status === 'failed' ? `<div class="row" style="margin-top:8px"><button class="btn small" data-retry="${j.id}">Retry</button><button class="btn ghost small" data-edit="${j.id}">Edit</button><button class="btn ghost small" data-del="${j.id}">Remove</button><button class="btn ghost small" data-log="1">Details</button></div>`
+          : `<div class="jmeta" style="margin-top:4px">You can leave the app. It keeps going.</div>`}
+      </div></div>`).join('')}</div>`;
+}
+function wireJobCards(){
+  document.querySelectorAll('[data-retry]').forEach(b => b.onclick = () => retryJob(b.dataset.retry));
+  document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { await RBDB.jobs.del(b.dataset.del); render(); });
+  document.querySelectorAll('[data-edit]').forEach(b => b.onclick = async () => { const j = await RBDB.jobs.get(b.dataset.edit); if (j) openAdd({ url: j.url, caption: j.caption, jobId: j.id }); });
+  document.querySelectorAll('[data-log]').forEach(b => b.onclick = async () => {
+    sheet(`<h2>Technical details</h2><p class="hint">Screenshot this or tap Copy, and send it to Claude.</p><pre style="white-space:pre-wrap;font-size:12px;color:var(--muted);max-height:55vh;overflow:auto">${esc(await logText(12))}</pre>
+      <div class="row"><button class="btn ghost" id="dClose">Close</button><button class="btn" id="dCopy" style="flex:1">📋 Copy</button></div>`);
+    $('#dClose').onclick = closeSheet;
+    $('#dCopy').onclick = async () => { try { await navigator.clipboard.writeText(await logText()); toast('Copied'); } catch { toast('Couldn’t copy'); } };
+  });
 }
 
 /* ============ Recipe detail ============ */
@@ -746,29 +564,39 @@ function renderShop(){
 }
 
 /* ============ Settings ============ */
-function openSettings(pending){
-  const s = settings();
+async function openSettings(pending){
+  const s = await getSettings();
+  const auto = await RBDB.kvGet('autoModel', '');
+  const notif = !('Notification' in window) ? 'unsupported' : Notification.permission;
   sheet(`<h2>Settings</h2>
     <label for="kKey">Gemini API key (free)</label>
     <input type="password" id="kKey" placeholder="Paste your key" value="${esc(s.key)}" autocomplete="off">
     <div class="hint">Get one free at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. It stays on this phone only.</div>
     <label for="kModel">AI model</label>
     <input type="text" id="kModel" placeholder="Auto (picks the best free Flash model)" value="${esc(s.model)}">
-    <div class="hint">Leave blank for auto. ${LS.get('autoModel', '') ? 'Currently using: ' + esc(LS.get('autoModel', '')) : ''}</div>
+    <div class="hint">Leave blank for auto. ${auto ? 'Last used: ' + esc(auto) : ''}</div>
     <div class="row" style="margin-top:14px"><button class="btn ghost" id="kTest">Test key</button><button class="btn" id="kSave" style="flex:1">Save</button></div>
     <div id="kMsg" class="hint"></div>
+    <label style="margin-top:24px">"Recipe ready" alerts</label>
+    <div class="row">${notif === 'granted' ? '<span class="hint">✅ On</span>' : notif === 'denied' ? '<span class="hint">Blocked. Turn on in Android Settings → Apps → H&amp;J Recipes → Notifications.</span>' : notif === 'unsupported' ? '<span class="hint">Not supported here.</span>' : '<button class="btn ghost small" id="nOn">🔔 Turn on alerts</button>'}</div>
     <label style="margin-top:24px">Backup</label>
     <div class="row"><button class="btn ghost small" id="bExp">⬇ Export recipes</button><button class="btn ghost small" id="bImp">⬆ Import backup</button></div>
     <input type="file" id="bFile" accept="application/json" class="hidden">
     <label style="margin-top:24px">Problem log</label>
     <div class="row"><button class="btn ghost small" id="logShow">🔍 Show log</button><button class="btn ghost small" id="logCopy">📋 Copy log</button></div>
     <pre id="logBox" class="hidden" style="white-space:pre-wrap;font-size:12px;color:var(--muted);max-height:260px;overflow:auto"></pre>
-    <div class="hint" style="margin-top:20px">H&amp;J's Recipe Box v1.4 · recipes are stored on this device.</div>`);
-  const save = () => { LS.set('settings', { key: $('#kKey').value.trim(), model: $('#kModel').value.trim() }); LS.set('autoModel', ''); LS.set('modelList', null); LS.set('goodCombo', null); };
-  $('#kSave').onclick = () => { save(); closeSheet(); toast('Saved'); if (pending && (pending.url || pending.caption)) runImport(pending); };
+    <div class="hint" style="margin-top:20px">H&amp;J's Recipe Box v2.0 · recipes are stored on this device.</div>`);
+  const save = async () => {
+    await RBDB.kvSet('settings', { key: $('#kKey').value.trim(), model: $('#kModel').value.trim() });
+    await RBDB.kvSet('modelList', null); await RBDB.kvSet('goodCombo', {});
+  };
+  if ($('#nOn')) $('#nOn').onclick = async () => { try { const p = await Notification.requestPermission(); toast(p === 'granted' ? 'Alerts on ✅' : 'Alerts are off'); openSettings(pending); } catch {} };
+  $('#kSave').onclick = async () => { await save(); closeSheet(); toast('Saved'); if (pending && (pending.url || pending.caption)) runImport(pending); else kick(); };
   $('#kTest').onclick = async () => {
-    save(); $('#kMsg').textContent = 'Testing…';
-    try { const t = await gemini([{ text: 'Reply with exactly: Ready to cook!' }], { label: 'test' }); $('#kMsg').innerHTML = `✅ Works (${esc(LS.get('autoModel', '') || settings().model)}): ${esc(t.trim().slice(0, 60))}`; }
+    await save(); $('#kMsg').textContent = 'Testing…';
+    const t0 = Date.now();
+    try { const t = await gemini([{ text: 'Reply with exactly: Ready to cook!' }], { label: 'test' });
+      $('#kMsg').innerHTML = `✅ Works (${esc(await RBDB.kvGet('autoModel', ''))}, ${((Date.now() - t0) / 1000).toFixed(1)}s): ${esc(t.trim().slice(0, 60))}`; }
     catch (e){ $('#kMsg').innerHTML = `<span style="color:var(--bad)">❌ ${esc(e.message === 'NO_KEY' ? 'Paste a key first.' : e.message)}</span>`; }
   };
   $('#bExp').onclick = async () => {
@@ -776,8 +604,8 @@ function openSettings(pending){
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
     a.download = `recipe-box-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click();
   };
-  $('#logShow').onclick = () => { const b = $('#logBox'); b.textContent = logText(); b.classList.toggle('hidden'); };
-  $('#logCopy').onclick = async () => { try { await navigator.clipboard.writeText(logText()); toast('Log copied, paste it to Claude'); } catch { toast('Couldn’t copy'); } };
+  $('#logShow').onclick = async () => { const b = $('#logBox'); b.textContent = await logText(); b.classList.toggle('hidden'); };
+  $('#logCopy').onclick = async () => { try { await navigator.clipboard.writeText(await logText()); toast('Log copied, paste it to Claude'); } catch { toast('Couldn’t copy'); } };
   $('#bImp').onclick = () => $('#bFile').click();
   $('#bFile').onchange = async e => {
     try { const j = JSON.parse(await e.target.files[0].text()); for (const r of j.recipes || []) await DB.put(r); if (j.shopping) shopping.set(j.shopping);
@@ -786,20 +614,40 @@ function openSettings(pending){
   };
 }
 
-/* ============ Boot: handle Android "Share to Recipe Box" ============ */
-(function boot(){
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+/* ============ Boot: handle Android "Share to H&J Recipes" ============ */
+(async function boot(){
+  // one-time move of old settings into the shared store the background worker can read
+  const old = LS.get('settings', null);
+  if (old && old.key){ const cur = await getSettings(); if (!cur.key) await RBDB.kvSet('settings', old); localStorage.removeItem('settings'); }
+  if ('serviceWorker' in navigator){
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.addEventListener('message', e => onWorkerMsg(e.data));
+  }
+  window.addEventListener('rb-msg', e => onWorkerMsg(e.detail));
   const p = new URLSearchParams(location.search);
-  const title = p.get('title') || '', text = p.get('text') || '', url = p.get('url') || '';
+  const title = p.get('title') || '', text = p.get('text') || '', url = p.get('url') || '', open = p.get('open') || '';
   history.replaceState(state, '', location.pathname);
   render();
+  if (open) return go('recipes', 'detail', open);
   if (title || text || url){
     const link = findUrl(url) || findUrl(text) || findUrl(title);
-    // Whatever text came with the share (often the caption) helps the AI
-    const caption = [title, text].join('\n').replace(link, '').trim();
-    openAdd({ url: link, caption, auto: true });
+    const caption = [title, text].join('\n').replace(link, '').trim(); // shared text is often the caption
+    return runImport({ url: link, caption });
   }
+  // anything left in the queue (interrupted, offline)? keep it moving
+  if ((await RBDB.jobs.all()).some(j => j.status !== 'failed')) kick();
 })();
+function onWorkerMsg(m){
+  if (!m) return;
+  if (m.type === 'open' && m.recipeId) return go('recipes', 'detail', m.recipeId);
+  if (m.type === 'done'){
+    const t = document.createElement('div'); t.className = 'toast'; t.style.cursor = 'pointer';
+    t.textContent = `✅ Ready: ${m.title} (tap to open)`; document.querySelectorAll('.toast').forEach(x => x.remove());
+    t.onclick = () => { t.remove(); go('recipes', 'detail', m.recipeId); };
+    document.body.appendChild(t); setTimeout(() => t.remove(), 6000);
+  }
+  if (state.tab === 'recipes' && state.view === 'list' && !$('#q:focus')) renderList();
+}
 </script>
 </body>
 </html>
